@@ -39,6 +39,33 @@ check('stale copy when the CDN is down', $offline->t('menu.play', locale: 'uk'),
 $empty = new Client(project: 'shop', cdn: 'http://127.0.0.1:1', cacheDir: $cache . '-empty', timeout: 0.5);
 check('key when nothing is cached', $empty->t('menu.play'), 'menu.play');
 
+// Default cache dir: another user on the host must not be able to plant translations in the shared temp dir.
+// Runs in a child process because sys_get_temp_dir() is read once per process.
+$tmp = sys_get_temp_dir() . '/lexiploy-tmpdir-' . bin2hex(random_bytes(4));
+mkdir($tmp);
+$forged = json_encode(['data' => ['menu.play' => '<script>alert(1)</script>'], 'etag' => null, 'at' => 4102444800]);
+$plant = function (string $dir) use ($forged): void {
+    @mkdir($dir);
+    chmod($dir, 0777);
+    file_put_contents("$dir/shop-production_en_common.json", $forged);
+};
+$child = fn (): string => (string) shell_exec('TMPDIR=' . escapeshellarg($tmp) . ' ' . escapeshellarg(PHP_BINARY) . ' -r '
+    . escapeshellarg('require ' . var_export(__DIR__ . '/../src/Client.php', true) . ';'
+        . '$lx = new Lexiploy\\Client(project: "shop", cdn: "http://127.0.0.1:1", timeout: 0.5);'
+        . 'echo $lx->t("menu.play");'));
+$plant("$tmp/lexiploy"); // the old fixed default path
+check('default cache dir ignores a planted /tmp/lexiploy', $child(), 'menu.play');
+$user = function_exists('posix_geteuid') ? (string) posix_geteuid() : get_current_user();
+$own = "$tmp/lexiploy-$user";
+check('default cache dir is private', is_dir($own) ? sprintf('%o', fileperms($own) & 0777) : 'missing', '700');
+array_map('unlink', glob("$own/*") ?: []);
+@rmdir($own);
+$plant($own); // per-user name, but writable by everyone
+check('default cache dir refused when others can write to it', $child(), 'menu.play');
+array_map('unlink', glob("$tmp/*/*") ?: []);
+array_map('rmdir', glob("$tmp/*") ?: []);
+@rmdir($tmp);
+
 array_map('unlink', glob("$cache/*") ?: []);
 @rmdir($cache);
 echo $failures ? "$failures failed\n" : "all passed\n";
