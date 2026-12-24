@@ -19,6 +19,8 @@ namespace Lexiploy;
 final class Client
 {
     private array $memory = [];
+    private bool $defaultCacheDir = false;
+    private ?bool $cacheDirSafe = null;
 
     public function __construct(
         private string $project,
@@ -31,7 +33,14 @@ final class Client
         private array $namespaces = ['common'],
         private ?object $cache = null, // PSR-16 CacheInterface (get/set)
     ) {
-        $this->cacheDir ??= sys_get_temp_dir() . '/lexiploy';
+        if ($this->cacheDir === null) {
+            // The system temp dir is shared by every user on the host (shared hosting). A fixed name such as
+            // /tmp/lexiploy could be created by another user first and filled with forged translations, so the
+            // default directory is per user, private, and refused if someone else owns it or can write to it.
+            $user = function_exists('posix_geteuid') ? (string) posix_geteuid() : preg_replace('/[^A-Za-z0-9_-]/', '_', get_current_user());
+            $this->cacheDir = rtrim(sys_get_temp_dir(), '/\\') . '/lexiploy-' . $user;
+            $this->defaultCacheDir = true;
+        }
     }
 
     /** Translated string; {{var}} filled from $vars. Missing keys fall back to the source locale, then the key. */
@@ -153,6 +162,9 @@ final class Client
             $value = $this->cache->get($this->cacheKey($id));
             return is_array($value) ? $value : null;
         }
+        if (!$this->cacheDirUsable()) {
+            return null;
+        }
         $file = $this->cacheFile($id);
         if (!is_file($file)) {
             return null;
@@ -167,6 +179,9 @@ final class Client
             $this->cache->set($this->cacheKey($id), $entry);
             return;
         }
+        if (!$this->cacheDirUsable()) {
+            return;
+        }
         $file = $this->cacheFile($id);
         if (!is_dir(dirname($file))) {
             @mkdir(dirname($file), 0775, true);
@@ -176,6 +191,28 @@ final class Client
         if (@file_put_contents($tmp, json_encode($entry, JSON_UNESCAPED_UNICODE)) !== false) {
             @rename($tmp, $file);
         }
+    }
+
+    /** The default temp cache dir must be a real directory of this user that nobody else can write to. */
+    private function cacheDirUsable(): bool
+    {
+        if (!$this->defaultCacheDir) {
+            return true; // a directory chosen by the developer is trusted
+        }
+        if ($this->cacheDirSafe !== null) {
+            return $this->cacheDirSafe;
+        }
+        $dir = $this->cacheDir;
+        if (!file_exists($dir) && !is_link($dir)) {
+            @mkdir($dir, 0700);
+        }
+        clearstatcache(true, $dir);
+        $safe = is_dir($dir) && !is_link($dir);
+        if ($safe && DIRECTORY_SEPARATOR === '/') {
+            $safe = (fileperms($dir) & 0022) === 0
+                && (!function_exists('posix_geteuid') || fileowner($dir) === posix_geteuid());
+        }
+        return $this->cacheDirSafe = $safe;
     }
 
     private function cacheKey(string $id): string

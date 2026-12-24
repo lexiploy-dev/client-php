@@ -17,6 +17,8 @@ echo $lx->tn('cart.items', 3, locale: 'ru');   // cart.items_few
 ```
 
 - Cache, fastest first: APCu (if enabled) → files in `cacheDir` (or your PSR-16 cache via `cache:`) → CDN.
+  Without `cacheDir` the files go to a private per-user directory in the system temp dir (`lexiploy-<uid>`);
+  it is skipped if another user owns it or can write to it.
 - Every `ttl` seconds (60) the file is revalidated with `If-None-Match`. If the CDN is down the stale copy is served,
   and a request never waits longer than `timeout` (2 s), so a Lexiploy outage cannot take the site down.
 - Missing keys fall back to the source locale, then to the key itself.
