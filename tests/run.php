@@ -49,19 +49,25 @@ $plant = function (string $dir) use ($forged): void {
     chmod($dir, 0777);
     file_put_contents("$dir/shop-production_en_common.json", $forged);
 };
-$child = fn (): string => (string) shell_exec('TMPDIR=' . escapeshellarg($tmp) . ' ' . escapeshellarg(PHP_BINARY) . ' -r '
+$child = fn (string $phpArgs = '', string $cdn = 'http://127.0.0.1:1'): string => (string) shell_exec('TMPDIR=' . escapeshellarg($tmp) . ' '
+    . escapeshellarg(PHP_BINARY) . " $phpArgs -r "
     . escapeshellarg('require ' . var_export(__DIR__ . '/../src/Client.php', true) . ';'
-        . '$lx = new Lexiploy\\Client(project: "shop", cdn: "http://127.0.0.1:1", timeout: 0.5);'
+        . '$lx = new Lexiploy\\Client(project: "shop", cdn: ' . var_export($cdn, true) . ', timeout: 0.5);'
         . 'echo $lx->t("menu.play");'));
 $plant("$tmp/lexiploy"); // the old fixed default path
 check('default cache dir ignores a planted /tmp/lexiploy', $child(), 'menu.play');
-$user = function_exists('posix_geteuid') ? (string) posix_geteuid() : get_current_user();
-$own = "$tmp/lexiploy-$user";
+$own = "$tmp/lexiploy-" . posix_geteuid();
 check('default cache dir is private', is_dir($own) ? sprintf('%o', fileperms($own) & 0777) : 'missing', '700');
 array_map('unlink', glob("$own/*") ?: []);
 @rmdir($own);
 $plant($own); // per-user name, but writable by everyone
 check('default cache dir refused when others can write to it', $child(), 'menu.play');
+// Without posix_geteuid() the owner is still verified (through a temp file), never assumed.
+$noPosix = '-d disable_functions=posix_geteuid';
+check('without posix: refused when others can write to it', $child($noPosix), 'menu.play');
+array_map('unlink', glob("$own/*") ?: []);
+@rmdir($own);
+check('without posix: still caches in a private dir', [$child($noPosix, 'http://127.0.0.1:8765'), is_file("$own/shop-production_en_common.json")], ['Play', true]);
 array_map('unlink', glob("$tmp/*/*") ?: []);
 array_map('rmdir', glob("$tmp/*") ?: []);
 @rmdir($tmp);

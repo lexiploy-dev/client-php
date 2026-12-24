@@ -37,8 +37,7 @@ final class Client
             // The system temp dir is shared by every user on the host (shared hosting). A fixed name such as
             // /tmp/lexiploy could be created by another user first and filled with forged translations, so the
             // default directory is per user, private, and refused if someone else owns it or can write to it.
-            $user = function_exists('posix_geteuid') ? (string) posix_geteuid() : preg_replace('/[^A-Za-z0-9_-]/', '_', get_current_user());
-            $this->cacheDir = rtrim(sys_get_temp_dir(), '/\\') . '/lexiploy-' . $user;
+            // It is resolved lazily in cacheDirUsable(), which fails closed when ownership cannot be verified.
             $this->defaultCacheDir = true;
         }
     }
@@ -194,6 +193,11 @@ final class Client
     }
 
     /** The default temp cache dir must be a real directory of this user that nobody else can write to. */
+    /**
+     * The default temp cache dir must be a real directory of this user that nobody else can write to.
+     * Fails closed: if the owner cannot be verified (Windows, no way to learn our uid), the file cache is off
+     * and only APCu/memory are used; pass an explicit cacheDir to get a file cache there.
+     */
     private function cacheDirUsable(): bool
     {
         if (!$this->defaultCacheDir) {
@@ -202,17 +206,36 @@ final class Client
         if ($this->cacheDirSafe !== null) {
             return $this->cacheDirSafe;
         }
-        $dir = $this->cacheDir;
+        $uid = DIRECTORY_SEPARATOR === '/' ? self::effectiveUid() : null;
+        if ($uid === null) {
+            return $this->cacheDirSafe = false;
+        }
+        $dir = rtrim(sys_get_temp_dir(), '/') . '/lexiploy-' . $uid;
         if (!file_exists($dir) && !is_link($dir)) {
             @mkdir($dir, 0700);
         }
         clearstatcache(true, $dir);
-        $safe = is_dir($dir) && !is_link($dir);
-        if ($safe && DIRECTORY_SEPARATOR === '/') {
-            $safe = (fileperms($dir) & 0022) === 0
-                && (!function_exists('posix_geteuid') || fileowner($dir) === posix_geteuid());
+        $safe = is_dir($dir) && !is_link($dir) && fileowner($dir) === $uid && (fileperms($dir) & 0022) === 0;
+        if ($safe) {
+            $this->cacheDir = $dir;
         }
         return $this->cacheDirSafe = $safe;
+    }
+
+    /** Effective uid of this process: posix_geteuid(), else the owner of a temp file we create; null if unknown. */
+    private static function effectiveUid(): ?int
+    {
+        if (function_exists('posix_geteuid')) {
+            return posix_geteuid();
+        }
+        $probe = @tempnam(sys_get_temp_dir(), 'lexiploy-uid-');
+        if ($probe === false) {
+            return null;
+        }
+        clearstatcache(true, $probe);
+        $uid = @fileowner($probe);
+        @unlink($probe);
+        return is_int($uid) ? $uid : null;
     }
 
     private function cacheKey(string $id): string
