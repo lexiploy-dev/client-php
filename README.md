@@ -3,11 +3,13 @@
 Reads i18next translations from the [Lexiploy](https://lexiploy.com) CDN. One file, PHP 8.1+, no dependencies.
 Works in plain PHP, WordPress, Joomla and Laravel.
 
-```sh
-composer require lexiploy/client
+Download [src/Client.php](src/Client.php) (also at https://lexiploy.com/sdk/php/Lexiploy.php) and require it:
+
+```php
+require __DIR__ . '/Client.php';
 ```
 
-Without Composer, download [src/Client.php](src/Client.php) (also at https://lexiploy.com/sdk/php/Lexiploy.php) and require it.
+The package is not on Packagist yet. Do not install a package with a similar name from there: it is not ours.
 
 ```php
 $lx = new Lexiploy\Client(project: 'shop', cacheDir: __DIR__ . '/var/lexiploy', sourceLocale: 'en');

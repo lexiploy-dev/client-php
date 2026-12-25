@@ -1,7 +1,7 @@
 <?php
 // Lexiploy client for PHP 8.1+: i18next JSON from the Lexiploy CDN with caching.
-// One file, no dependencies: composer require lexiploy/client, or download
-// https://lexiploy.com/sdk/php/Lexiploy.php and require it.
+// One file, no dependencies. Download https://lexiploy.com/sdk/php/Lexiploy.php and require it.
+// Source: https://github.com/lexiploy-dev/client-php
 //
 //   $lx = new Lexiploy\Client(project: 'shop', cacheDir: __DIR__ . '/var/lexiploy');
 //   echo $lx->t('menu.play', locale: 'uk');
@@ -192,7 +192,6 @@ final class Client
         }
     }
 
-    /** The default temp cache dir must be a real directory of this user that nobody else can write to. */
     /**
      * The default temp cache dir must be a real directory of this user that nobody else can write to.
      * Fails closed: if the owner cannot be verified (Windows, no way to learn our uid), the file cache is off
